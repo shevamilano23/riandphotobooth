@@ -149,21 +149,30 @@ document.addEventListener('DOMContentLoaded', () => {
             // Start recording 3 seconds of video for this slot
             let slotChunks = [];
             let slotRecorder = null;
+            let slotOptions = {};
+            let videoFallbackStr = null;
+            
             try {
-                let options = { mimeType: 'video/webm' };
+                // Let the browser choose its native format to prevent Safari from crashing on forced mp4
                 if (MediaRecorder.isTypeSupported('video/mp4')) {
-                    options = { mimeType: 'video/mp4' };
-                } else if (MediaRecorder.isTypeSupported('video/webm;codecs=h264')) {
-                    options = { mimeType: 'video/webm;codecs=h264' };
+                    slotOptions = { mimeType: 'video/mp4' };
+                } else if (MediaRecorder.isTypeSupported('video/webm')) {
+                    slotOptions = { mimeType: 'video/webm' };
                 }
                 
-                slotRecorder = new MediaRecorder(stream, options);
+                // Fallback to empty options if initialization fails
+                try {
+                    slotRecorder = new MediaRecorder(stream, slotOptions);
+                } catch (e) {
+                    slotRecorder = new MediaRecorder(stream);
+                }
+
                 slotRecorder.ondataavailable = e => {
                     if (e.data.size > 0) slotChunks.push(e.data);
                 };
                 slotRecorder.start();
             } catch (err) {
-                console.warn("Slot recording failed", err);
+                console.warn("Slot recording failed, will fallback to static image", err);
             }
             
             // 3 second countdown
@@ -181,11 +190,24 @@ document.addEventListener('DOMContentLoaded', () => {
             
             countdownEl.classList.add('hidden');
             
+            // Capture a static frame just in case as fallback
+            captureCanvas.width = 800;
+            captureCanvas.height = 600;
+            captureCtx.save();
+            captureCtx.translate(captureCanvas.width, 0);
+            captureCtx.scale(-1, 1);
+            captureCtx.drawImage(video, 0, 0, captureCanvas.width, captureCanvas.height);
+            captureCtx.restore();
+            videoFallbackStr = captureCanvas.toDataURL('image/jpeg', 0.9);
+            
             if (slotRecorder && slotRecorder.state !== 'inactive') {
                 slotRecorder.stop();
                 await new Promise(r => slotRecorder.onstop = r);
-                const blob = new Blob(slotChunks, { type: 'video/webm' });
+                const blob = new Blob(slotChunks, { type: slotOptions.mimeType || 'video/mp4' });
                 photos.push(URL.createObjectURL(blob));
+            } else {
+                // If recorder failed, push the static image so it's not empty
+                photos.push(videoFallbackStr);
             }
             
             // Flash effect
@@ -220,14 +242,21 @@ document.addEventListener('DOMContentLoaded', () => {
     function prepareReview() {
         // Load videos for playback
         videoElements = photos.map(url => {
-            const v = document.createElement('video');
-            v.src = url;
-            v.muted = true;
-            v.loop = true;
-            v.autoplay = true;
-            v.playsInline = true;
-            v.play();
-            return v;
+            // Check if it's a fallback static image or video
+            if (url.startsWith('data:image')) {
+                const img = new Image();
+                img.src = url;
+                return img; // We return an Image object instead of a Video
+            } else {
+                const v = document.createElement('video');
+                v.src = url;
+                v.muted = true;
+                v.loop = true;
+                v.autoplay = true;
+                v.playsInline = true;
+                v.play().catch(e => console.warn("Auto-play prevented", e));
+                return v;
+            }
         });
         
         downloadLiveBtn.classList.remove('hidden');
@@ -289,23 +318,34 @@ document.addEventListener('DOMContentLoaded', () => {
                 ctx.filter = 'grayscale(100%) contrast(1.2)';
             }
             
-            // Flip video horizontally for mirror effect
+            // Flip video/image horizontally for mirror effect
             ctx.save();
             ctx.translate(x + photoWidth, y);
             ctx.scale(-1, 1);
-            if (v.readyState >= 2) { // Have enough data to draw
+            
+            // Render either video or static fallback image
+            const isVideo = v instanceof HTMLVideoElement;
+            const isReady = isVideo ? v.readyState >= 2 : v.complete;
+            
+            if (isReady) { // Have enough data to draw
+                const sourceWidth = isVideo ? v.videoWidth : v.width;
+                const sourceHeight = isVideo ? v.videoHeight : v.height;
+                
                 // Calculate crop to fit 4:3
-                const vRatio = v.videoWidth / v.videoHeight;
+                const vRatio = sourceWidth / sourceHeight;
                 const targetRatio = photoWidth / photoHeight;
-                let sx = 0, sy = 0, sw = v.videoWidth, sh = v.videoHeight;
+                let sx = 0, sy = 0, sw = sourceWidth, sh = sourceHeight;
                 if (vRatio > targetRatio) {
                     sw = sh * targetRatio;
-                    sx = (v.videoWidth - sw) / 2;
+                    sx = (sourceWidth - sw) / 2;
                 } else {
                     sh = sw / targetRatio;
-                    sy = (v.videoHeight - sh) / 2;
+                    sy = (sourceHeight - sh) / 2;
                 }
                 ctx.drawImage(v, sx, sy, sw, sh, 0, 0, photoWidth, photoHeight);
+            } else if (isVideo) {
+                // If video isn't ready yet, attempt to call play() again to trigger loading
+                v.play().catch(()=> { /* silent */ });
             }
             ctx.restore();
             ctx.filter = 'none';

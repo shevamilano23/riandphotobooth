@@ -150,7 +150,14 @@ document.addEventListener('DOMContentLoaded', () => {
             let slotChunks = [];
             let slotRecorder = null;
             try {
-                slotRecorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+                let options = { mimeType: 'video/webm' };
+                if (MediaRecorder.isTypeSupported('video/mp4')) {
+                    options = { mimeType: 'video/mp4' };
+                } else if (MediaRecorder.isTypeSupported('video/webm;codecs=h264')) {
+                    options = { mimeType: 'video/webm;codecs=h264' };
+                }
+                
+                slotRecorder = new MediaRecorder(stream, options);
                 slotRecorder.ondataavailable = e => {
                     if (e.data.size > 0) slotChunks.push(e.data);
                 };
@@ -583,7 +590,18 @@ document.addEventListener('DOMContentLoaded', () => {
         
         // Capture stream from canvas at 30fps
         const stream = resultCanvas.captureStream(30);
-        const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+        
+        let options = { mimeType: 'video/webm' };
+        let ext = 'webm';
+        
+        if (MediaRecorder.isTypeSupported('video/mp4')) {
+            options = { mimeType: 'video/mp4' };
+            ext = 'mp4';
+        } else if (MediaRecorder.isTypeSupported('video/webm;codecs=h264')) {
+            options = { mimeType: 'video/webm;codecs=h264' };
+        }
+        
+        const recorder = new MediaRecorder(stream, options);
         const chunks = [];
         
         recorder.ondataavailable = e => {
@@ -591,11 +609,11 @@ document.addEventListener('DOMContentLoaded', () => {
         };
         
         recorder.onstop = () => {
-            const blob = new Blob(chunks, { type: 'video/webm' });
+            const blob = new Blob(chunks, { type: options.mimeType });
             const url = URL.createObjectURL(blob);
             
             const link = document.createElement('a');
-            link.download = `photobooth-live-${Date.now()}.webm`;
+            link.download = `photobooth-live-${Date.now()}.${ext}`;
             link.href = url;
             link.click();
             

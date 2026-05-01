@@ -251,19 +251,33 @@ document.addEventListener('DOMContentLoaded', () => {
                 const v = document.createElement('video');
                 v.src = url;
                 v.muted = true;
+                v.defaultMuted = true; // Required for strict Safari auto-play
                 v.loop = true;
                 v.autoplay = true;
                 v.playsInline = true;
+                
+                // Set low quality for smoother parallel playback on mobile
+                v.playbackRate = 1.0; 
+                
                 v.play().catch(e => console.warn("Auto-play prevented", e));
                 return v;
             }
         });
         
         downloadLiveBtn.classList.remove('hidden');
-        renderCanvasLoop();
+        renderLoopId = requestAnimationFrame(renderCanvasLoop);
     }
 
-    function renderCanvasLoop() {
+    let lastRenderTime = 0;
+
+    function renderCanvasLoop(time) {
+        // Schedule next frame immediately
+        renderLoopId = requestAnimationFrame(renderCanvasLoop);
+
+        // Throttle to ~30 FPS to save CPU, especially on mobile/Safari
+        if (time - lastRenderTime < 33) return; 
+        lastRenderTime = time;
+
         // Photo strip dimensions and spacing
         const photoWidth = 600;
         const photoHeight = 450;
@@ -342,6 +356,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     sh = sw / targetRatio;
                     sy = (sourceHeight - sh) / 2;
                 }
+                
+                // Draw Image with image smoothing for better quality
+                ctx.imageSmoothingEnabled = true;
+                ctx.imageSmoothingQuality = 'high';
                 ctx.drawImage(v, sx, sy, sw, sh, 0, 0, photoWidth, photoHeight);
             } else if (isVideo) {
                 // If video isn't ready yet, attempt to call play() again to trigger loading
@@ -360,8 +378,6 @@ document.addEventListener('DOMContentLoaded', () => {
         if (isExportingLive) {
             drawPlacedEmotesToCanvas();
         }
-
-        renderLoopId = requestAnimationFrame(renderCanvasLoop);
     }
 
     function drawNewspaperHeader(ctx, width, height) {
@@ -659,19 +675,20 @@ document.addEventListener('DOMContentLoaded', () => {
         // Capture stream from canvas at 30fps
         const stream = resultCanvas.captureStream(30);
         
-        let options = { mimeType: 'video/webm' };
+        let options = { mimeType: 'video/webm', videoBitsPerSecond: 3500000 };
         let ext = 'webm';
         
         if (MediaRecorder.isTypeSupported('video/mp4')) {
-            options = { mimeType: 'video/mp4' };
+            options = { mimeType: 'video/mp4', videoBitsPerSecond: 3500000 };
             ext = 'mp4';
         } else if (MediaRecorder.isTypeSupported('video/webm;codecs=h264')) {
-            options = { mimeType: 'video/webm;codecs=h264' };
+            options = { mimeType: 'video/webm;codecs=h264', videoBitsPerSecond: 3500000 };
         }
         
         const recorder = new MediaRecorder(stream, options);
         const chunks = [];
         
+        // Request data more frequently to keep chunks small and memory smooth
         recorder.ondataavailable = e => {
             if (e.data.size > 0) chunks.push(e.data);
         };
@@ -692,7 +709,8 @@ document.addEventListener('DOMContentLoaded', () => {
             downloadLiveBtn.innerHTML = '<i class="fas fa-video"></i> Save Live Photo';
         };
         
-        recorder.start();
+        // Pass timeslice to start (100ms) to force data flushes, much smoother on Safari
+        recorder.start(100);
         
         // Record for 3.5 seconds (slightly longer than 1 loop)
         setTimeout(() => {

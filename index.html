@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Riand Photobooth</title>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&family=Pacifico&display=swap" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Setup Screen -->
+        <section id="setup-screen" class="screen active">
+            <h1 class="title">✨ Riand Photobooth ✨</h1>
+            <div class="setup-card glass-panel">
+                <h2>Choose Layout</h2>
+                <div class="options-group" id="layout-options">
+                    <button class="option-btn" data-layout="4">
+                        <i class="fas fa-film"></i>
+                        4 Strip
+                    </button>
+                    <button class="option-btn selected" data-layout="8">
+                        <i class="fas fa-columns"></i>
+                        8 Strip (2x4)
+                    </button>
+                </div>
+
+                <h2>Choose Color</h2>
+                <div class="options-group color-options" id="color-options">
+                    <button class="color-btn selected" data-color="#ffb3ba" style="background-color: #ffb3ba;"></button>
+                    <button class="color-btn" data-color="#baffc9" style="background-color: #baffc9;"></button>
+                    <button class="color-btn" data-color="#bae1ff" style="background-color: #bae1ff;"></button>
+                    <button class="color-btn" data-color="#ffffba" style="background-color: #ffffba;"></button>
+                    <button class="color-btn" data-color="#e8baff" style="background-color: #e8baff;"></button>
+                    <button class="color-btn" data-color="#2c2c2c" style="background-color: #2c2c2c;"></button>
+                </div>
+
+                <button id="start-btn" class="primary-btn pulse-animation">
+                    <i class="fas fa-camera"></i> Start Photobooth
+                </button>
+            </div>
+            
+            <div class="decorations">
+                <div class="blob blob-1"></div>
+                <div class="blob blob-2"></div>
+            </div>
+        </section>
+
+        <!-- Camera Screen -->
+        <section id="camera-screen" class="screen">
+            <div class="camera-container glass-panel">
+                <div class="video-wrapper">
+                    <video id="video" autoplay playsinline></video>
+                    <div id="countdown" class="countdown-overlay hidden">3</div>
+                    <div id="flash" class="flash-overlay"></div>
+                </div>
+                
+                <div class="status-bar">
+                    <div class="shots-counter">
+                        Shot <span id="current-shot">1</span> / <span id="total-shots">4</span>
+                    </div>
+                </div>
+
+                <div class="controls">
+                    <button id="capture-btn" class="capture-btn">
+                        <div class="inner-circle"></div>
+                    </button>
+                </div>
+            </div>
+            <button id="back-to-setup-btn" class="secondary-btn floating-back">
+                <i class="fas fa-arrow-left"></i> Back
+            </button>
+        </section>
+
+        <!-- Review Screen -->
+        <section id="review-screen" class="screen">
+            <h2 class="subtitle">Your Cute Photos! 🎉</h2>
+            <div class="review-container">
+                <div class="canvas-wrapper glass-panel">
+                    <canvas id="result-canvas"></canvas>
+                </div>
+                
+                <div class="action-buttons">
+                    <button id="retake-btn" class="secondary-btn">
+                        <i class="fas fa-undo"></i> Retake
+                    </button>
+                    <button id="download-btn" class="primary-btn">
+                        <i class="fas fa-download"></i> Save Photo
+                    </button>
+                </div>
+            </div>
+            <div class="confetti-container" id="confetti"></div>
+        </section>
+    </div>
+
+    <!-- Hidden canvas for capturing raw video frames -->
+    <canvas id="capture-canvas" style="display: none;"></canvas>
+
+    <script src="script.js"></script>
+</body>
+</html>

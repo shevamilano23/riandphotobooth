@@ -14,8 +14,22 @@
         <section id="setup-screen" class="screen active">
             <h1 class="title">✨ Riand Photobooth ✨</h1>
             <div class="setup-card glass-panel">
+                <h2>Choose Theme</h2>
+                <div class="options-group" id="theme-options">
+                    <button class="option-btn selected" data-theme="pastel">
+                        <i class="fas fa-palette"></i> Pastel
+                    </button>
+                    <button class="option-btn" data-theme="newspaper">
+                        <i class="fas fa-newspaper"></i> Newspaper
+                    </button>
+                </div>
+
                 <h2>Choose Layout</h2>
                 <div class="options-group" id="layout-options">
+                    <button class="option-btn" data-layout="1">
+                        <i class="fas fa-image"></i>
+                        1 Photo
+                    </button>
                     <button class="option-btn" data-layout="4">
                         <i class="fas fa-film"></i>
                         4 Strip
@@ -76,18 +90,48 @@
         <!-- Review Screen -->
         <section id="review-screen" class="screen">
             <h2 class="subtitle">Your Cute Photos! 🎉</h2>
-            <div class="review-container">
-                <div class="canvas-wrapper glass-panel">
-                    <canvas id="result-canvas"></canvas>
+            <div class="review-layout">
+                <div class="canvas-container">
+                    <div class="canvas-wrapper glass-panel" id="canvas-wrapper">
+                        <canvas id="result-canvas"></canvas>
+                        <!-- Stickers will be appended here -->
+                    </div>
                 </div>
                 
-                <div class="action-buttons">
-                    <button id="retake-btn" class="secondary-btn">
-                        <i class="fas fa-undo"></i> Retake
-                    </button>
-                    <button id="download-btn" class="primary-btn">
-                        <i class="fas fa-download"></i> Save Photo
-                    </button>
+                <div class="customization-panel glass-panel">
+                    <h3>Customize Frame ✨</h3>
+                    <div class="color-picker-group">
+                        <label>Frame Color:</label>
+                        <input type="color" id="custom-color-picker" value="#ffb3ba">
+                    </div>
+                    <div class="emotes-group">
+                        <label>Add Stickers (Click or Drag):</label>
+                        <div class="emotes-list" id="emotes-list">
+                            <span class="emote-item" draggable="true">💖</span>
+                            <span class="emote-item" draggable="true">✨</span>
+                            <span class="emote-item" draggable="true">🎀</span>
+                            <span class="emote-item" draggable="true">🧸</span>
+                            <span class="emote-item" draggable="true">🌸</span>
+                            <span class="emote-item" draggable="true">👑</span>
+                            <span class="emote-item" draggable="true">🕶️</span>
+                            <span class="emote-item" draggable="true">🤡</span>
+                            <span class="emote-item" draggable="true">🎈</span>
+                            <span class="emote-item" draggable="true">🌷</span>
+                            <span class="emote-item" draggable="true">🍓</span>
+                            <span class="emote-item" draggable="true">⭐</span>
+                        </div>
+                    </div>
+                    <div class="action-buttons vertical">
+                        <button id="download-live-btn" class="primary-btn live-btn hidden">
+                            <i class="fas fa-video"></i> Save Live Photo
+                        </button>
+                        <button id="download-btn" class="primary-btn">
+                            <i class="fas fa-download"></i> Save Photo
+                        </button>
+                        <button id="retake-btn" class="secondary-btn">
+                            <i class="fas fa-undo"></i> Retake
+                        </button>
+                    </div>
                 </div>
             </div>
             <div class="confetti-container" id="confetti"></div>

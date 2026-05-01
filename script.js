@@ -7,7 +7,8 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     
     // Setup Screen Elements
-    const layoutBtns = document.querySelectorAll('.option-btn');
+    const themeBtns = document.querySelectorAll('#theme-options .option-btn');
+    const layoutBtns = document.querySelectorAll('#layout-options .option-btn');
     const colorBtns = document.querySelectorAll('.color-btn');
     const startBtn = document.getElementById('start-btn');
     const root = document.documentElement;
@@ -26,19 +27,45 @@ document.addEventListener('DOMContentLoaded', () => {
     const ctx = resultCanvas.getContext('2d');
     const retakeBtn = document.getElementById('retake-btn');
     const downloadBtn = document.getElementById('download-btn');
+    const downloadLiveBtn = document.getElementById('download-live-btn');
     const captureCanvas = document.getElementById('capture-canvas');
     const captureCtx = captureCanvas.getContext('2d');
+    
+    // Customization Elements
+    const colorPicker = document.getElementById('custom-color-picker');
+    const emotesList = document.querySelectorAll('.emote-item');
+    const canvasWrapper = document.getElementById('canvas-wrapper');
 
     // State
     let config = {
-        layout: 8, // 4 or 8
+        theme: 'pastel', // 'pastel' or 'newspaper'
+        layout: 8, // 1, 4, or 8
         color: '#ffb3ba'
     };
     let stream = null;
-    let photos = [];
+    let photos = []; // Array of blob URLs for videos
+    let videoElements = []; // Array of <video> DOM elements for playback
     let isCapturing = false;
+    let renderLoopId = null;
+    
+    // Live Photo State
+    let mediaRecorder = null;
+    let recordedChunks = [];
+    let livePhotoUrl = null;
+    
+    // Emote State
+    let draggedEmote = null;
 
     // --- SETUP SCREEN LOGIC ---
+
+    // Theme selection
+    themeBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+            themeBtns.forEach(b => b.classList.remove('selected'));
+            btn.classList.add('selected');
+            config.theme = btn.dataset.theme;
+        });
+    });
 
     // Layout selection
     layoutBtns.forEach(btn => {
@@ -64,6 +91,10 @@ document.addEventListener('DOMContentLoaded', () => {
         const hasCamera = await initCamera();
         if (hasCamera) {
             photos = [];
+            videoElements.forEach(v => { v.pause(); v.src = ''; });
+            videoElements = [];
+            if (renderLoopId) cancelAnimationFrame(renderLoopId);
+            
             currentShotEl.textContent = '1';
             totalShotsEl.textContent = config.layout;
             switchScreen('camera');
@@ -115,6 +146,19 @@ document.addEventListener('DOMContentLoaded', () => {
         for (let i = photos.length; i < config.layout; i++) {
             currentShotEl.textContent = i + 1;
             
+            // Start recording 3 seconds of video for this slot
+            let slotChunks = [];
+            let slotRecorder = null;
+            try {
+                slotRecorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+                slotRecorder.ondataavailable = e => {
+                    if (e.data.size > 0) slotChunks.push(e.data);
+                };
+                slotRecorder.start();
+            } catch (err) {
+                console.warn("Slot recording failed", err);
+            }
+            
             // 3 second countdown
             for (let count = 3; count > 0; count--) {
                 countdownEl.textContent = count;
@@ -130,8 +174,17 @@ document.addEventListener('DOMContentLoaded', () => {
             
             countdownEl.classList.add('hidden');
             
-            // Take photo
-            takePhoto();
+            if (slotRecorder && slotRecorder.state !== 'inactive') {
+                slotRecorder.stop();
+                await new Promise(r => slotRecorder.onstop = r);
+                const blob = new Blob(slotChunks, { type: 'video/webm' });
+                photos.push(URL.createObjectURL(blob));
+            }
+            
+            // Flash effect
+            flashEl.classList.remove('flash');
+            void flashEl.offsetWidth;
+            flashEl.classList.add('flash');
             
             // Wait a bit before next shot if not the last one
             if (i < config.layout - 1) {
@@ -142,70 +195,46 @@ document.addEventListener('DOMContentLoaded', () => {
         // Sequence finished
         isCapturing = false;
         captureBtn.disabled = false;
+        
         stopCamera();
-        generateComposite();
+        
+        // Reset Customizations
+        colorPicker.value = config.color;
+        document.querySelectorAll('.placed-emote').forEach(el => el.remove());
+        
+        prepareReview();
         switchScreen('review');
     }
 
-    function takePhoto() {
-        // Flash effect
-        flashEl.classList.remove('flash');
-        void flashEl.offsetWidth;
-        flashEl.classList.add('flash');
-
-        // Set capture canvas size to match video aspect ratio exactly
-        const videoWidth = video.videoWidth;
-        const videoHeight = video.videoHeight;
-        
-        // We want a 4:3 crop for standard photobooth look
-        const targetRatio = 4 / 3;
-        const videoRatio = videoWidth / videoHeight;
-        
-        let drawWidth = videoWidth;
-        let drawHeight = videoHeight;
-        let startX = 0;
-        let startY = 0;
-
-        if (videoRatio > targetRatio) {
-            // Video is wider, crop width
-            drawWidth = videoHeight * targetRatio;
-            startX = (videoWidth - drawWidth) / 2;
-        } else {
-            // Video is taller, crop height
-            drawHeight = videoWidth / targetRatio;
-            startY = (videoHeight - drawHeight) / 2;
-        }
-
-        // Standardize output size to ensure consistent high quality
-        captureCanvas.width = 800;
-        captureCanvas.height = 600;
-
-        // Draw flipped (mirror effect)
-        captureCtx.save();
-        captureCtx.translate(captureCanvas.width, 0);
-        captureCtx.scale(-1, 1);
-        
-        captureCtx.drawImage(
-            video, 
-            startX, startY, drawWidth, drawHeight, // Source crop
-            0, 0, captureCanvas.width, captureCanvas.height // Destination
-        );
-        captureCtx.restore();
-
-        // Save data URL
-        photos.push(captureCanvas.toDataURL('image/jpeg', 0.9));
-    }
+    // takePhoto is removed since we record video directly
 
     // --- COMPOSITING & REVIEW LOGIC ---
 
-    function generateComposite() {
+    function prepareReview() {
+        // Load videos for playback
+        videoElements = photos.map(url => {
+            const v = document.createElement('video');
+            v.src = url;
+            v.muted = true;
+            v.loop = true;
+            v.autoplay = true;
+            v.playsInline = true;
+            v.play();
+            return v;
+        });
+        
+        downloadLiveBtn.classList.remove('hidden');
+        renderCanvasLoop();
+    }
+
+    function renderCanvasLoop() {
         // Photo strip dimensions and spacing
         const photoWidth = 600;
         const photoHeight = 450;
         const padding = 40; // Side padding
         const gap = 20; // Gap between photos
-        const topPadding = 60;
-        const bottomPadding = 180; // Extra room for text at bottom
+        let topPadding = config.theme === 'newspaper' ? 180 : 60;
+        const bottomPadding = 180;
 
         let columns = 1;
         let rows = config.layout;
@@ -218,50 +247,122 @@ document.addEventListener('DOMContentLoaded', () => {
         const stripWidth = (photoWidth * columns) + (padding * 2) + (gap * (columns - 1));
         const stripHeight = topPadding + bottomPadding + (rows * photoHeight) + ((rows - 1) * gap);
 
-        // Setup Result Canvas
-        resultCanvas.width = stripWidth;
-        resultCanvas.height = stripHeight;
+        // Setup Result Canvas if not already right size
+        if (resultCanvas.width !== stripWidth) {
+            resultCanvas.width = stripWidth;
+            resultCanvas.height = stripHeight;
+        }
 
         // Draw Background
-        ctx.fillStyle = config.color;
-        ctx.fillRect(0, 0, stripWidth, stripHeight);
-
-        // Optional: Add subtle pattern/texture to background
-        drawCutePattern(ctx, stripWidth, stripHeight);
-
-        // Load and draw all photos
-        const loadPromises = photos.map((dataUrl, index) => {
-            return new Promise((resolve) => {
-                const img = new Image();
-                img.onload = () => {
-                    const col = index % columns;
-                    const row = Math.floor(index / columns);
-                    
-                    const x = padding + (col * (photoWidth + gap));
-                    const y = topPadding + (row * (photoHeight + gap));
-                    
-                    // Draw white border behind photo
-                    ctx.fillStyle = '#ffffff';
-                    ctx.fillRect(x - 5, y - 5, photoWidth + 10, photoHeight + 10);
-                    
-                    // Draw photo
-                    ctx.drawImage(img, x, y, photoWidth, photoHeight);
-                    
-                    // Optional: draw subtle shadow/inner border
-                    ctx.strokeStyle = 'rgba(0,0,0,0.1)';
-                    ctx.lineWidth = 1;
-                    ctx.strokeRect(x, y, photoWidth, photoHeight);
-
-                    resolve();
-                };
-                img.src = dataUrl;
-            });
-        });
-
-        Promise.all(loadPromises).then(() => {
-            // Draw text/branding at the bottom
+        if (config.theme === 'newspaper') {
+            ctx.fillStyle = '#f4f4f0'; // off-white paper
+            ctx.fillRect(0, 0, stripWidth, stripHeight);
+            drawNewspaperHeader(ctx, stripWidth, stripHeight);
+        } else {
+            ctx.fillStyle = config.color;
+            ctx.fillRect(0, 0, stripWidth, stripHeight);
+            drawCutePattern(ctx, stripWidth, stripHeight);
             drawBranding(ctx, stripWidth, stripHeight, bottomPadding);
+        }
+
+        // Draw photos/videos
+        videoElements.forEach((v, index) => {
+            const col = index % columns;
+            const row = Math.floor(index / columns);
+            
+            const x = padding + (col * (photoWidth + gap));
+            const y = topPadding + (row * (photoHeight + gap));
+            
+            // Draw white border behind photo
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(x - 5, y - 5, photoWidth + 10, photoHeight + 10);
+            
+            // Draw video frame
+            if (config.theme === 'newspaper') {
+                ctx.filter = 'grayscale(100%) contrast(1.2)';
+            }
+            
+            // Flip video horizontally for mirror effect
+            ctx.save();
+            ctx.translate(x + photoWidth, y);
+            ctx.scale(-1, 1);
+            if (v.readyState >= 2) { // Have enough data to draw
+                // Calculate crop to fit 4:3
+                const vRatio = v.videoWidth / v.videoHeight;
+                const targetRatio = photoWidth / photoHeight;
+                let sx = 0, sy = 0, sw = v.videoWidth, sh = v.videoHeight;
+                if (vRatio > targetRatio) {
+                    sw = sh * targetRatio;
+                    sx = (v.videoWidth - sw) / 2;
+                } else {
+                    sh = sw / targetRatio;
+                    sy = (v.videoHeight - sh) / 2;
+                }
+                ctx.drawImage(v, sx, sy, sw, sh, 0, 0, photoWidth, photoHeight);
+            }
+            ctx.restore();
+            ctx.filter = 'none';
+            
+            // Optional: draw subtle shadow/inner border
+            ctx.strokeStyle = 'rgba(0,0,0,0.2)';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(x, y, photoWidth, photoHeight);
         });
+        
+        // If we are currently recording the live stream, we should draw emotes directly to canvas
+        if (isExportingLive) {
+            drawPlacedEmotesToCanvas();
+        }
+
+        renderLoopId = requestAnimationFrame(renderCanvasLoop);
+    }
+
+    function drawNewspaperHeader(ctx, width, height) {
+        ctx.save();
+        ctx.fillStyle = '#000000';
+        ctx.textAlign = 'center';
+        
+        // Headline
+        ctx.font = 'bold 80px "Times New Roman", serif';
+        ctx.fillText('THE DAILY BOOTH', width / 2, 100);
+        
+        // Sub-header line
+        ctx.beginPath();
+        ctx.moveTo(40, 130);
+        ctx.lineTo(width - 40, 130);
+        ctx.lineWidth = 4;
+        ctx.stroke();
+        
+        ctx.beginPath();
+        ctx.moveTo(40, 138);
+        ctx.lineTo(width - 40, 138);
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        
+        // Date & Issue
+        ctx.font = 'bold 20px "Times New Roman", serif';
+        ctx.textAlign = 'left';
+        const dateStr = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+        ctx.fillText(`Vol. 1 — ${dateStr}`, 40, 160);
+        ctx.textAlign = 'right';
+        ctx.fillText('PRICE: PRICELESS', width - 40, 160);
+        
+        ctx.beginPath();
+        ctx.moveTo(40, 170);
+        ctx.lineTo(width - 40, 170);
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        
+        // Bottom text
+        const textY = height - 90;
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 50px "Times New Roman", serif';
+        ctx.fillText('BREAKING NEWS!', width / 2, textY);
+        
+        ctx.font = '24px "Times New Roman", serif';
+        ctx.fillText('Local star spotted looking absolutely stunning in recent photobooth session.', width / 2, textY + 40);
+        
+        ctx.restore();
     }
 
     function drawCutePattern(ctx, width, height) {
@@ -321,8 +422,100 @@ document.addEventListener('DOMContentLoaded', () => {
         ctx.fill();
     }
 
+    // --- CUSTOMIZATION LOGIC ---
+    let isExportingLive = false;
+
+    colorPicker.addEventListener('input', (e) => {
+        config.color = e.target.value;
+    });
+
+    // Drag and Drop Emotes
+    emotesList.forEach(emote => {
+        emote.addEventListener('dragstart', (e) => {
+            draggedEmote = e.target.textContent;
+            e.dataTransfer.setData('text/plain', draggedEmote);
+        });
+    });
+
+    canvasWrapper.addEventListener('dragover', (e) => {
+        e.preventDefault(); // Allow drop
+    });
+
+    canvasWrapper.addEventListener('drop', (e) => {
+        e.preventDefault();
+        if (!draggedEmote) return;
+
+        const wrapperRect = canvasWrapper.getBoundingClientRect();
+        
+        // Calculate position relative to the wrapper
+        const x = e.clientX - wrapperRect.left;
+        const y = e.clientY - wrapperRect.top;
+
+        placeEmote(draggedEmote, x, y);
+        draggedEmote = null;
+    });
+
+    // Support clicking to add emote to center
+    emotesList.forEach(emote => {
+        emote.addEventListener('click', (e) => {
+            const wrapperRect = canvasWrapper.getBoundingClientRect();
+            placeEmote(e.target.textContent, wrapperRect.width / 2, wrapperRect.height / 2);
+        });
+    });
+
+    function placeEmote(emoji, startX, startY) {
+        const el = document.createElement('span');
+        el.className = 'placed-emote';
+        el.textContent = emoji;
+        el.style.left = `${startX}px`;
+        el.style.top = `${startY}px`;
+        
+        // Make draggable
+        let isDragging = false;
+        let startClientX, startClientY, initialLeft, initialTop;
+
+        el.addEventListener('mousedown', (e) => {
+            isDragging = true;
+            startClientX = e.clientX;
+            startClientY = e.clientY;
+            initialLeft = parseInt(el.style.left) || 0;
+            initialTop = parseInt(el.style.top) || 0;
+            e.stopPropagation(); // Prevent canvas dragging if implemented
+        });
+
+        document.addEventListener('mousemove', (e) => {
+            if (!isDragging) return;
+            const dx = e.clientX - startClientX;
+            const dy = e.clientY - startClientY;
+            el.style.left = `${initialLeft + dx}px`;
+            el.style.top = `${initialTop + dy}px`;
+        });
+
+        document.addEventListener('mouseup', () => {
+            isDragging = false;
+        });
+
+        // Double click to remove
+        el.addEventListener('dblclick', () => {
+            el.remove();
+        });
+
+        canvasWrapper.appendChild(el);
+    }
+
     retakeBtn.addEventListener('click', async () => {
+        if (renderLoopId) {
+            cancelAnimationFrame(renderLoopId);
+            renderLoopId = null;
+        }
+        videoElements.forEach(v => { v.pause(); v.src = ''; });
+        photos.forEach(url => URL.revokeObjectURL(url));
         photos = [];
+        videoElements = [];
+        
+        downloadLiveBtn.classList.add('hidden');
+        document.querySelectorAll('.placed-emote').forEach(el => el.remove());
+        
         const hasCamera = await initCamera();
         if (hasCamera) {
             currentShotEl.textContent = '1';
@@ -332,13 +525,93 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
+    function drawPlacedEmotesToCanvas() {
+        const placedEmotes = document.querySelectorAll('.placed-emote');
+        if (placedEmotes.length === 0) return;
+        
+        const canvasRect = resultCanvas.getBoundingClientRect();
+        const scaleX = resultCanvas.width / canvasRect.width;
+        const scaleY = resultCanvas.height / canvasRect.height;
+        
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        
+        placedEmotes.forEach(el => {
+            const emoteRect = el.getBoundingClientRect();
+            
+            // Calculate center position of the emote relative to the canvas DOM element
+            const emoteCenterX = emoteRect.left + (emoteRect.width / 2) - canvasRect.left;
+            const emoteCenterY = emoteRect.top + (emoteRect.height / 2) - canvasRect.top;
+            
+            // Scale to actual canvas drawing coordinates
+            const drawX = emoteCenterX * scaleX;
+            const drawY = emoteCenterY * scaleY;
+            
+            // Calculate font size relative to canvas scaling
+            const scaledFontSize = 32 * scaleX;
+            ctx.font = `${scaledFontSize}px sans-serif`;
+            
+            ctx.fillText(el.textContent, drawX, drawY);
+        });
+        ctx.restore();
+    }
+
     downloadBtn.addEventListener('click', () => {
+        // Stop animation briefly to capture clean frame
+        cancelAnimationFrame(renderLoopId);
+        
+        // Draw one final frame with emotes
+        drawPlacedEmotesToCanvas();
+
         const link = document.createElement('a');
         link.download = `photobooth-${Date.now()}.png`;
         link.href = resultCanvas.toDataURL('image/png');
         link.click();
         
-        // Confetti effect could go here
+        // Resume animation
+        renderLoopId = requestAnimationFrame(renderCanvasLoop);
+    });
+    
+    downloadLiveBtn.addEventListener('click', async () => {
+        isExportingLive = true;
+        downloadLiveBtn.disabled = true;
+        downloadLiveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Generating...';
+        
+        // Reset videos to start
+        videoElements.forEach(v => v.currentTime = 0);
+        
+        // Capture stream from canvas at 30fps
+        const stream = resultCanvas.captureStream(30);
+        const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+        const chunks = [];
+        
+        recorder.ondataavailable = e => {
+            if (e.data.size > 0) chunks.push(e.data);
+        };
+        
+        recorder.onstop = () => {
+            const blob = new Blob(chunks, { type: 'video/webm' });
+            const url = URL.createObjectURL(blob);
+            
+            const link = document.createElement('a');
+            link.download = `photobooth-live-${Date.now()}.webm`;
+            link.href = url;
+            link.click();
+            
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            
+            isExportingLive = false;
+            downloadLiveBtn.disabled = false;
+            downloadLiveBtn.innerHTML = '<i class="fas fa-video"></i> Save Live Photo';
+        };
+        
+        recorder.start();
+        
+        // Record for 3.5 seconds (slightly longer than 1 loop)
+        setTimeout(() => {
+            recorder.stop();
+        }, 3500);
     });
 
     // --- UTILS ---

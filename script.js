@@ -517,32 +517,60 @@ document.addEventListener('DOMContentLoaded', () => {
         el.style.left = `${startX}px`;
         el.style.top = `${startY}px`;
         
-        // Make draggable
+        // Make draggable (Mouse & Touch)
         let isDragging = false;
         let startClientX, startClientY, initialLeft, initialTop;
 
-        el.addEventListener('mousedown', (e) => {
+        const startDrag = (clientX, clientY, e) => {
             isDragging = true;
-            startClientX = e.clientX;
-            startClientY = e.clientY;
+            startClientX = clientX;
+            startClientY = clientY;
             initialLeft = parseInt(el.style.left) || 0;
             initialTop = parseInt(el.style.top) || 0;
-            e.stopPropagation(); // Prevent canvas dragging if implemented
-        });
+            e.stopPropagation(); 
+            // e.preventDefault() is sometimes needed to prevent scrolling, but handled in touchmove
+        };
 
-        document.addEventListener('mousemove', (e) => {
+        el.addEventListener('mousedown', (e) => startDrag(e.clientX, e.clientY, e));
+        el.addEventListener('touchstart', (e) => {
+            startDrag(e.touches[0].clientX, e.touches[0].clientY, e);
+        }, { passive: false });
+
+        const moveDrag = (clientX, clientY) => {
             if (!isDragging) return;
-            const dx = e.clientX - startClientX;
-            const dy = e.clientY - startClientY;
+            const dx = clientX - startClientX;
+            const dy = clientY - startClientY;
             el.style.left = `${initialLeft + dx}px`;
             el.style.top = `${initialTop + dy}px`;
-        });
+        };
 
-        document.addEventListener('mouseup', () => {
+        document.addEventListener('mousemove', (e) => moveDrag(e.clientX, e.clientY));
+        document.addEventListener('touchmove', (e) => {
+            if (isDragging) {
+                moveDrag(e.touches[0].clientX, e.touches[0].clientY);
+                e.preventDefault(); // Prevent scrolling while dragging
+            }
+        }, { passive: false });
+
+        const endDrag = () => {
             isDragging = false;
-        });
+        };
 
-        // Double click to remove
+        document.addEventListener('mouseup', endDrag);
+        document.addEventListener('touchend', endDrag);
+
+        // Double click/tap to remove
+        let lastTap = 0;
+        el.addEventListener('touchend', (e) => {
+            const currentTime = new Date().getTime();
+            const tapLength = currentTime - lastTap;
+            if (tapLength < 500 && tapLength > 0) {
+                el.remove();
+                e.preventDefault();
+            }
+            lastTap = currentTime;
+        });
+        
         el.addEventListener('dblclick', () => {
             el.remove();
         });
